@@ -61,10 +61,17 @@ export default async function ListingDetailPage({ params }: ListingDetailPagePro
     notFound();
   }
 
-  const related = await fetchRelatedListings(listing.categoryId ?? "", listing.id);
+  const related = await fetchRelatedListings(listing.category, listing.id);
   const sellerOtherListings = listing.storeId
     ? await fetchStoreListings(listing.storeId, listing.id)
     : [];
+
+  const sellerRatingSummary = {
+    rating: 4.8,
+    activeListings: 12,
+    responseTime: "1 saat",
+    lastSeen: "5 dəq əvvəl",
+  };
 
   const jsonLd = {
     "@context": "https://schema.org",
