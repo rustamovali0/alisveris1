@@ -1,0 +1,17 @@
+# Node dependencies
+node_modules/
+
+# TypeScript build artifacts
+*.tsbuildinfo
+
+# Next.js output
+.next/
+out/
+
+# Local environment files
+.env
+.env.*.local
+
+# Editor directories and files
+.vscode/
+.DS_Store

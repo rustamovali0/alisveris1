@@ -21,8 +21,9 @@ import { OrderForm } from "@/components/listings/order-form";
 import { AddToCartButton } from "@/components/cart/add-to-cart-button";
 import { PromotionPanel } from "@/components/listings/promotion-panel";
 import { SiteShell } from "@/components/layout/site-shell";
-import { listings, sellerRatingSummary } from "@/lib/mock-data";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { fetchListingBySlug, fetchRelatedListings, fetchStoreListings } from "@/lib/marketplace-api";
+import type { Listing } from "@/types/marketplace";
 
 type ListingDetailPageProps = {
   params: Promise<{ slug: string }>;
@@ -32,7 +33,7 @@ export async function generateMetadata({
   params,
 }: ListingDetailPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const listing = listings.find((item) => item.slug === slug);
+  const listing = await fetchListingBySlug(slug);
 
   if (!listing) {
     return {
@@ -54,19 +55,15 @@ export async function generateMetadata({
 
 export default async function ListingDetailPage({ params }: ListingDetailPageProps) {
   const { slug } = await params;
-  const listing = listings.find((item) => item.slug === slug);
+  const listing = await fetchListingBySlug(slug);
 
   if (!listing) {
     notFound();
   }
 
-  const related = listings
-    .filter((item) => item.category === listing.category && item.id !== listing.id)
-    .slice(0, 4);
-  const sellerOtherListings = listing.sellerId
-    ? listings
-        .filter((item) => item.sellerId === listing.sellerId && item.id !== listing.id)
-        .slice(0, 4)
+  const related = await fetchRelatedListings(listing.categoryId ?? "", listing.id);
+  const sellerOtherListings = listing.storeId
+    ? await fetchStoreListings(listing.storeId, listing.id)
     : [];
 
   const jsonLd = {

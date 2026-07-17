@@ -24,6 +24,7 @@ import { useAccount } from "@/components/providers/account-provider";
 import { categories, cities, metroStations } from "@/lib/mock-data";
 import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { listingDraftSchema, type ListingDraftInput } from "@/schemas/listing";
+import { ImageUpload, type ImageUploadItem } from "@/components/listings/image-upload";
 
 const steps = [
   "Kateqoriya",
@@ -60,13 +61,6 @@ const defaultValues: ListingDraftInput = {
   acceptedRules: false,
 };
 
-type UploadedImage = {
-  id: string;
-  name: string;
-  url: string;
-  file: File;
-  isPrimary: boolean;
-};
 
 declare global {
   interface Window {
@@ -106,7 +100,7 @@ export function ListingWizard() {
   const router = useRouter();
   const { account, ready } = useAccount();
   const [step, setStep] = useState(0);
-  const [images, setImages] = useState<UploadedImage[]>([]);
+  const [images, setImages] = useState<ImageUploadItem[]>([]);
   const [imageError, setImageError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -143,50 +137,8 @@ export function ListingWizard() {
   }, [form]);
 
   useEffect(() => {
-    return () => images.forEach((image) => URL.revokeObjectURL(image.url));
+    return () => images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
   }, [images]);
-
-  function addFiles(files: FileList | null) {
-    if (!files?.length) return;
-    const allowed = ["image/jpeg", "image/png", "image/webp"];
-    const next: UploadedImage[] = [];
-
-    for (const file of Array.from(files).slice(0, 15 - images.length)) {
-      if (!allowed.includes(file.type)) {
-        setImageError("Yalnız JPG, PNG və WebP şəkillər qəbul olunur.");
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        setImageError("Hər şəkil maksimum 5 MB ola bilər.");
-        return;
-      }
-      next.push({
-        id: crypto.randomUUID(),
-        name: file.name,
-        file,
-        url: URL.createObjectURL(file),
-        isPrimary: images.length === 0 && next.length === 0,
-      });
-    }
-
-    setImages((current) => [...current, ...next].slice(0, 15));
-    setImageError("");
-  }
-
-  function removeImage(id: string) {
-    setImages((current) => {
-      const removed = current.find((image) => image.id === id);
-      if (removed) URL.revokeObjectURL(removed.url);
-      const next = current.filter((image) => image.id !== id);
-      return next.some((image) => image.isPrimary)
-        ? next
-        : next.map((image, index) => ({ ...image, isPrimary: index === 0 }));
-    });
-  }
-
-  function setPrimary(id: string) {
-    setImages((current) => current.map((image) => ({ ...image, isPrimary: image.id === id })));
-  }
 
   async function showSuccess() {
     if (window.Swal) {
@@ -204,6 +156,12 @@ export function ListingWizard() {
     if (!account) return;
     if (!images.length) {
       setImageError("Ən azı 1 şəkil əlavə edin.");
+      setStep(2);
+      return;
+    }
+
+    if (images.some((image) => image.status !== "ready")) {
+      setImageError("Şəkillər hələ tam hazır deyil. Zəhmət olmasa bir az gözləyin.");
       setStep(2);
       return;
     }
@@ -255,7 +213,7 @@ export function ListingWizard() {
       const uploaded = [] as Array<{ url: string; path: string; isPrimary: boolean }>;
 
       for (const image of orderedImages) {
-        const path = `${account.id}/${safeFileName(image.name)}`;
+        const path = `${account.id}/${safeFileName(image.file.name)}`;
         const { error: uploadError } = await supabase.storage
           .from("listing-images")
           .upload(path, image.file, { cacheControl: "3600", upsert: false });
@@ -319,7 +277,7 @@ const { data: listing, error: listingError } = await supabase
 
       window.localStorage.removeItem(draftStorageKey);
       form.reset(defaultValues);
-      images.forEach((image) => URL.revokeObjectURL(image.url));
+      images.forEach((image) => URL.revokeObjectURL(image.previewUrl));
       setImages([]);
       await showSuccess();
       router.push("/profil");
@@ -448,18 +406,17 @@ const { data: listing, error: listingError } = await supabase
 
         {step === 2 && (
           <div className="space-y-4">
-            <label className="grid min-h-56 cursor-pointer place-items-center rounded-lg border-2 border-dashed border-border bg-background p-8 text-center">
-              <div><UploadCloud className="mx-auto h-10 w-10 text-primary" /><p className="mt-3 font-bold">Şəkilləri seçin</p><p className="mt-1 text-sm text-muted">Maksimum 15 şəkil, hər biri 5 MB.</p><span className="mt-4 inline-flex items-center gap-2 rounded-lg border bg-card px-4 py-2"><ImagePlus className="h-4 w-4" />Fayl seç</span><input className="sr-only" type="file" multiple accept="image/jpeg,image/png,image/webp" onChange={(event) => addFiles(event.target.files)} /></div>
-            </label>
+            <ImageUpload
+              items={images}
+              onChange={(next) => {
+                setImages(next);
+                if (next.length) setImageError("");
+              }}
+              maxCount={15}
+              maxFileSizeMB={5}
+              disabled={submitting}
+            />
             <ErrorText>{imageError}</ErrorText>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-              {images.map((image) => (
-                <div className="overflow-hidden rounded-lg border border-border" key={image.id}>
-                  <div className="aspect-square bg-cover bg-center" style={{ backgroundImage: `url(${image.url})` }} />
-                  <div className="grid gap-2 p-2"><p className="truncate text-xs">{image.name}</p><div className="flex gap-1"><Button className="flex-1" size="sm" type="button" variant={image.isPrimary ? "primary" : "secondary"} onClick={() => setPrimary(image.id)}>{image.isPrimary ? "Əsas" : "Əsas et"}</Button><Button aria-label="Sil" size="icon" type="button" variant="danger" onClick={() => removeImage(image.id)}><Trash2 className="h-4 w-4" /></Button></div></div>
-                </div>
-              ))}
-            </div>
           </div>
         )}
 
